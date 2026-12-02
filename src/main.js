@@ -554,7 +554,7 @@ document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('.petstage, .dragbar, .peek')) return;
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   document.documentElement.setPointerCapture(e.pointerId);
-  globalThis.tokenSprite?.windowDrag?.('start');
+  globalThis.tokenSprite?.windowDrag?.('start', { x: e.clientX, y: e.clientY });
 });
 document.addEventListener('pointermove', (e) => {
   if (drag?.id !== e.pointerId) return;

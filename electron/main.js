@@ -364,9 +364,13 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
   });
   ipcMain.handle('autolaunch:set', (_e, on) => setAutoLaunch(on));
   let drag = null;
-  ipcMain.on('window:drag', (e, phase) => {
+  ipcMain.on('window:drag', (e, phase, grip) => {
     if (e.sender !== mainWin?.webContents) return;
-    if (phase === 'start') drag = createWindowDrag(mainWin, () => screen.getCursorScreenPoint());
+    if (phase === 'start' && Number.isFinite(grip?.x) && Number.isFinite(grip?.y)) {
+      const zoom = e.sender.getZoomFactor();
+      drag = createWindowDrag(mainWin, () => screen.getCursorScreenPoint(), collapsed ? PEEK : FULL,
+        { x: grip.x * zoom, y: grip.y * zoom });
+    }
     if (phase === 'move') drag?.move();
     if (phase === 'cancel') drag = null;
   });

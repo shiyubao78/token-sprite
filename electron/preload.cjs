@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('tokenSprite', {
   setAutoLaunch: (on) => ipcRenderer.invoke('autolaunch:set', on),
   getAutoLaunchSupported: () => ipcRenderer.invoke('autolaunch:supported'),
   platform: process.platform,
-  windowDrag: (phase) => ipcRenderer.send('window:drag', phase),
+  windowDrag: (phase, grip) => ipcRenderer.send('window:drag', phase, grip),
   finishWindowDrag: () => ipcRenderer.invoke('window:finishDrag'),
   setCollapsed: (collapsed) => ipcRenderer.send('window:setCollapsed', collapsed),
   snapEdge: () => ipcRenderer.send('window:snapEdge'),
