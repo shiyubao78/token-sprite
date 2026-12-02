@@ -1,7 +1,7 @@
 // 「成长小结」：汇总你今天在**所有 AI 工具**（Claude Code / Codex …）里发出的提问
 // → 交给你本机的 AI 分析 → 返回一份温暖的"该长脑子的地方"最终小结。
 // 全在本地跑，数据只去你已经在用的那个 AI，不上传第三方。
-import { readdir, readFile, stat, writeFile, rm } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { spawn } from 'node:child_process';
@@ -293,33 +293,43 @@ export const collectTodayPrompts = (now = Date.now()) => collectToday(now, 'user
 export const collectTodayDone = (now = Date.now()) => collectToday(now, 'done');
 
 // 调你本机的 AI（优先 claude，其次 codex）分析，返回它的输出。
-// GUI app 拿不到终端 PATH：既走登录 shell、又手动补常见安装目录，双保险找命令。
-function runViaLocalAI(promptText, timeoutMs = 180000) {
-  return new Promise(async (resolve) => {
-    const pf = join(tmpdir(), `ts-growth-${Date.now()}.txt`);
-    try { await writeFile(pf, promptText, 'utf8'); }
-    catch { return resolve({ ok: false, reason: 'io_error' }); }
-    const cleanup = () => { rm(pf, { force: true }).catch(() => {}); };
-    const shell = process.env.SHELL || '/bin/zsh';
-    const q = JSON.stringify(pf);
-    const script =
-      `export PATH="$HOME/.claude/local:$HOME/.local/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH";` +
-      `if command -v claude >/dev/null 2>&1; then claude -p < ${q};` +
-      `elif command -v codex >/dev/null 2>&1; then codex exec --skip-git-repo-check "$(cat ${q})";` +
-      `else echo __NO_AI__ >&2; exit 127; fi`;
-    let out = '', err = '', done = false;
-    const child = spawn(shell, ['-lc', script], { stdio: ['ignore', 'pipe', 'pipe'] });
-    const finish = (r) => { if (done) return; done = true; clearTimeout(timer); cleanup(); resolve(r); };
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} finish({ ok: false, reason: 'timeout' }); }, timeoutMs);
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { err += d; });
-    child.on('error', () => finish({ ok: false, reason: 'spawn_error' }));
-    child.on('close', () => {
-      if (err.includes('__NO_AI__')) return finish({ ok: false, reason: 'no_ai' });
-      const t = out.trim();
-      if (!t) return finish({ ok: false, reason: 'ai_error', detail: err.slice(-300) });
-      finish({ ok: true, text: t });
+// GUI 启动时补上常见安装目录。shell 只解析固定命令，所有对话内容均通过 stdin 传入。
+export function runViaLocalAI(promptText, { env = process.env, timeoutMs = 180000 } = {}) {
+  const windows = process.platform === 'win32';
+  let shell, args;
+  if (windows) {
+    const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    const dirs = [env[pathKey], env.APPDATA && join(env.APPDATA, 'npm'), join(env.USERPROFILE || homedir(), '.local', 'bin')];
+    env = { ...env, [pathKey]: dirs.filter(Boolean).join(';') };
+    shell = env.ComSpec || env.COMSPEC || 'cmd.exe';
+    args = ['/d', '/c', 'where.exe /q claude & if not errorlevel 1 (claude -p) else (where.exe /q codex & if not errorlevel 1 (codex exec --sandbox read-only --skip-git-repo-check -) else (exit /b 127))'];
+  } else {
+    shell = env.SHELL || '/bin/sh';
+    args = ['-lc', 'export PATH="$HOME/.claude/local:$HOME/.local/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"; ' +
+      'if command -v claude >/dev/null 2>&1; then exec claude -p; ' +
+      'elif command -v codex >/dev/null 2>&1; then exec codex exec --sandbox read-only --skip-git-repo-check -; else exit 127; fi'];
+  }
+  return new Promise((resolve) => {
+    const child = spawn(shell, args, { env, cwd: tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk) => { output += chunk; });
+    child.stderr.resume();
+    child.stdin.on('error', () => {}); // CLI 提前退出时可能关闭管道，由 close 的退出码报告失败。
+    const timer = setTimeout(() => {
+      if (windows && child.pid) {
+        spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
+          .on('error', () => child.kill());
+      } else child.kill('SIGKILL');
+      resolve({ ok: false, reason: 'timeout' });
+    }, timeoutMs);
+    child.on('error', () => { clearTimeout(timer); resolve({ ok: false, reason: 'spawn_error' }); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 127) return resolve({ ok: false, reason: 'no_ai' });
+      if (code !== 0 || !output.trim()) return resolve({ ok: false, reason: 'ai_error' });
+      resolve({ ok: true, text: output.trim() });
     });
+    child.stdin.end(promptText, 'utf8');
   });
 }
 
