@@ -262,7 +262,7 @@ export function achievementsHTML(vm) {
     </div>`;
   }).join('');
   return `<button class="close nodrag" data-close aria-label="${L({ zh: '关闭', en: 'Close' })}">✕</button><h2>${L({ zh: '成就', en: 'Achievements' })} · ${vm.achDone}/${ACHIEVEMENTS.length}</h2>${rows}
-    <div class="source-note" style="margin-top:8px">${L({ zh: '达成成就得券，用券抽蛋。全用你的真实用量判定。', en: 'Earn tickets from achievements and draw eggs. All judged on your real usage.' })}</div>`;
+    <div class="source-note" style="margin-top:8px">${L({ zh: '累计喂养包括所有蛋和已化形精灵吃到的 token，以及合并奖励。', en: 'Total feeding includes tokens fed to all eggs and hatched sprites, including merge bonuses.' })}</div>`;
 }
 
 export { speciesByKey };

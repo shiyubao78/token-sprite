@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { drawFromTicket, ensureStarter, setActiveEgg, settleHatch, accrue, mergeDuplicates, mergeableGroups, normalizeSpecies } from './incubator.js';
+import { drawFromTicket, ensureStarter, setActiveEgg, settleHatch, accrue, mergeDuplicates, mergeableGroups, normalizeSpecies, totalFed } from './incubator.js';
 import { speciesByKey } from '../config/species.js';
 
 const B = 1_000_000_000;
@@ -55,6 +55,24 @@ describe('ensureStarter', () => {
 });
 
 describe('accrue（每只自己累积喂养）', () => {
+  it('用量暂时回落再恢复，不把旧 token 再喂一次', () => {
+    const s = baseState();
+    ensureStarter(s, 0);
+    for (const growth of [0, 100, 0, 80, 130]) accrue(s, growth);
+    expect(s.eggs[0].fed).toBe(130);
+  });
+
+  it('累计喂养包括所有蛋、旧图鉴与合并奖励，化形前后连续', () => {
+    const s = baseState();
+    s.eggs = [{ id: 'a', species: 'shell', fed: 0.46 * B }, { id: 'b', species: 'shell', fed: 0.02 * B }];
+    s.activeEggId = 'a';
+    s.collection = { shell: { count: 2 } };
+    expect(totalFed(s)).toBe(1.48 * B);
+    mergeDuplicates(s);
+    expect(totalFed(s)).toBe(1.53 * B);
+    expect(settleHatch(s, 0)).toBeTruthy();
+    expect(totalFed(JSON.parse(JSON.stringify(s)))).toBe(1.53 * B);
+  });
   it('只有桌面上那只(在养)吸收新增 token', () => {
     const s = baseState();
     ensureStarter(s, 0, seq([0.9, 0]));
