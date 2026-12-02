@@ -14,23 +14,23 @@ function mk(o) {
 }
 
 // 成就：达成一次给一张对应稀有度的抽卡券。check(ctx) 用真实本地数据判定。
-// ctx = { growthTotal, breakdown:[{source,total}], todayTokens, streakDays, nightDays, ownedCount }
+// growthTotal 是安装后新增用量；fedTotal 是蛋和已化形精灵实际获得的喂养（含合并奖励）。
 export const ACHIEVEMENTS = [
   // —— 新手期：门槛低、发普通+稀有券，让新人前几天就能集齐「前 4 只」(萌芽/贝壳/火苗/雷) 挑一只重点养 ——
   mk({ id: 'meet', _name: T('初次相遇', 'First Contact'), _desc: T('敲下第一个 token', 'Type your first token'), ticket: 'common',
     check: (c) => c.growthTotal > 0 }),
   mk({ id: 'warmup', _name: T('小试牛刀', 'Warming Up'), _desc: T('累计喂养满 100M', 'Feed 100M total'), ticket: 'rare',
-    check: (c) => c.growthTotal >= 100 * M,
-    progress: (c) => ({ cur: c.growthTotal, need: 100 * M, unit: 'token' }) }),
+    check: (c) => c.fedTotal >= 100 * M,
+    progress: (c) => ({ cur: c.fedTotal, need: 100 * M, unit: 'token' }) }),
   mk({ id: 'getting-there', _name: T('渐入佳境', 'Getting There'), _desc: T('累计喂养满 500M', 'Feed 500M total'), ticket: 'common',
-    check: (c) => c.growthTotal >= 500 * M,
-    progress: (c) => ({ cur: c.growthTotal, need: 500 * M, unit: 'token' }) }),
+    check: (c) => c.fedTotal >= 500 * M,
+    progress: (c) => ({ cur: c.fedTotal, need: 500 * M, unit: 'token' }) }),
   mk({ id: 'first-hatch', _name: T('破壳时刻', 'First Hatch'), _desc: T('孵出第一只精灵', 'Hatch your first sprite'), ticket: 'rare',
     check: (c) => (c.ownedCount || 0) >= 1,
     progress: (c) => ({ cur: c.ownedCount || 0, need: 1, unit: 'count' }) }),
   mk({ id: 'first-1b', _name: T('初出茅庐', 'Rookie'), _desc: T('累计喂养满 1B token', 'Feed 1B total'), ticket: 'common',
-    check: (c) => c.growthTotal >= 1 * B,
-    progress: (c) => ({ cur: c.growthTotal, need: 1 * B, unit: 'token' }) }),
+    check: (c) => c.fedTotal >= 1 * B,
+    progress: (c) => ({ cur: c.fedTotal, need: 1 * B, unit: 'token' }) }),
   mk({ id: 'dual', _name: T('双修', 'Dual Wield'), _desc: T('任意两个工具各累计 ≥ 300M', '300M+ on any two tools'), ticket: 'common',
     check: (c) => c.breakdown.filter((b) => b.total >= 300 * M).length >= 2,
     progress: (c) => ({ cur: c.breakdown.filter((b) => b.total >= 300 * M).length, need: 2, unit: 'count' }) }),

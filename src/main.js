@@ -1,7 +1,7 @@
 import './style.css';
 import { computeMood, pickBubble, ACTIVE_MS, RETURN_IDLE_MS, BURST_TOKENS } from './domain/mood.js';
 import { incubation, incubationStage, evolution, stageName } from './domain/incubation.js';
-import { drawFromTicket, ensureStarter, setActiveEgg, settleHatch, mergeDuplicates, mergeableGroups, normalizeSpecies } from './domain/incubator.js';
+import { drawFromTicket, ensureStarter, setActiveEgg, settleHatch, mergeDuplicates, mergeableGroups, normalizeSpecies, totalFed } from './domain/incubator.js';
 import { resolveStage } from './domain/stage.js';
 import { evaluateAchievements, computeStreak, todayStr } from './domain/achievements.js';
 import { petInteract, settleBondLevel, bondView, activateBond, BOND_LEVELS } from './domain/bond.js';
@@ -63,6 +63,11 @@ function setBubble(text) {
   b._t = setTimeout(() => b.classList.remove('show'), 2600);
 }
 
+function desktopStage(hasActiveEgg) {
+  return resolveStage({ stageMode: state.stageMode, hasActiveEgg,
+    collection: state.collection, activePetSpecies: state.activePetSpecies });
+}
+
 function deriveVm() {
   const growth = growthTotal();
   const idleMs = Date.now() - (usage.lastActivityAt || Date.now());
@@ -80,12 +85,7 @@ function deriveVm() {
   let mode, egg = null, pet = null;
   const activeEgg = (state.eggs || []).find((e) => e.id === state.activeEggId);
   // 显示什么由 stageMode 决定，不再被"有没有蛋在孵"一票否决
-  const stage = resolveStage({
-    stageMode: state.stageMode,
-    hasActiveEgg: !!activeEgg,
-    collection: state.collection,
-    activePetSpecies: state.activePetSpecies,
-  });
+  const stage = desktopStage(!!activeEgg);
   if (activeEgg && stage === 'incubating') {
     const sp = speciesByKey(activeEgg.species) || SPECIES[0];
     const inc = incubation(activeEgg.fed, sp.rarity);
@@ -119,7 +119,7 @@ function deriveVm() {
     petName: displayName,
     isDesktop: !!(globalThis.tokenSprite && globalThis.tokenSprite.getAutoLaunch),
     canAutoLaunch: !!(globalThis.tokenSprite && globalThis.tokenSprite.getAutoLaunch) && globalThis.tokenSprite.platform !== 'linux',
-    mode, egg, pet,
+    mode, egg, pet, hasActiveEgg: !!activeEgg,
     ticketTotal: ticketTotal(),
     tickets: state.tickets || { common: 0, rare: 0, epic: 0, legendary: 0 },
     eggs: eggsVm,
@@ -169,7 +169,7 @@ function render() {
   document.body.classList.toggle('collapsed', collapsed);
   if (collapsed) {
     app.innerHTML = peekHTML(vm);
-    // 展开交给统一的 mouseup 处理（区分轻点和拖动），这里不再单独绑 click——
+    // 展开交给统一的 pointerup 处理（区分轻点和拖动），这里不再单独绑 click——
     // 否则拖完松手也会当成点击，一拖就展开了。
     return;
   }
@@ -178,6 +178,13 @@ function render() {
   document.getElementById('collapseBtn')?.addEventListener('click', () => setCollapsed(true));
   document.getElementById('tkBadge')?.addEventListener('click', openGacha);
   document.getElementById('bondBadge')?.addEventListener('click', openBond);
+  document.getElementById('showIncubating')?.addEventListener('click', showIncubating);
+}
+
+function showIncubating() {
+  state.stageMode = 'auto';
+  savePet(state);
+  render();
 }
 
 function openBond() {
@@ -233,6 +240,20 @@ function interact() {
   setBubble(pool[Math.floor(Math.random() * pool.length)]);
 }
 
+function settleAchievements(now) {
+  achCtx = {
+    growthTotal: growthTotal(), fedTotal: totalFed(state), breakdown: usage.breakdown || [],
+    todayTokens: usage.todayTokens || 0, streakDays: computeStreak(state.activeDates, todayStr()),
+    nightDays: state.nightDates.length, ownedCount: Object.keys(state.collection).length,
+  };
+  const ach = evaluateAchievements(achCtx, state.achievements);
+  for (const a of ach.newly) {
+    state.achievements[a.id] = { at: now };
+    state.tickets[a.ticket] = (state.tickets[a.ticket] || 0) + 1;
+  }
+  return ach;
+}
+
 async function sync() {
   usage = await source.getUsage();
   if (!state.baseline) {
@@ -260,29 +281,22 @@ async function sync() {
     if (addDate(state.activeDates, today)) dirty = true;
     if (hour >= 0 && hour < 6 && addDate(state.nightDates, today)) dirty = true;
   }
-  const streakDays = computeStreak(state.activeDates, today);
-
-  // 成就结算发券
-  achCtx = { growthTotal: growth, breakdown: usage.breakdown || [], todayTokens: usage.todayTokens || 0, streakDays, nightDays: (state.nightDates || []).length, ownedCount: Object.keys(state.collection || {}).length };
-  const ctx = achCtx;
-  const ach = evaluateAchievements(ctx, state.achievements);
-  for (const a of ach.newly) {
-    state.achievements[a.id] = { at: now };
-    state.tickets[a.ticket] = (state.tickets[a.ticket] || 0) + 1;
-    dirty = true;
-  }
 
   // 首次兜底启动蛋
   if (ensureStarter(state, growth)) dirty = true;
   // 结算孵化
+  const previousGrowth = state.lastGrowth;
   const hatched = settleHatch(state, growth);
-  if (hatched) dirty = true;
+  const ach = settleAchievements(now);
+  if (state.lastGrowth !== previousGrowth || hatched || ach.newly.length) dirty = true;
   // 首次化形后开启羁绊（化形 = 关系的开始）；之后写代码也在悄悄拉近关系
   const bondStarted = Object.keys(state.collection || {}).length > 0 && activateBond(state, growth);
   if (bondStarted) dirty = true;
   const bondUp = settleBondLevel(state, growth);
   if (bondUp) dirty = true;
   if (dirty) savePet(state);
+  const sheet = document.querySelector('.achievement-sheet');
+  if (sheet) sheet.innerHTML = achievementsHTML(deriveVm());
 
   // 台词
   const bubble = pickBubble(
@@ -410,6 +424,7 @@ function openIncubator() {
   mask.querySelector('#mergeBtn')?.addEventListener('click', () => {
     const res = mergeDuplicates(state);
     if (!res) return;
+    settleAchievements(Date.now());
     savePet(state);
     const total = res.merged.reduce((s, m) => s + m.count, 0);
     close();
@@ -441,6 +456,7 @@ function evolutionVm(egg) {
     toHatchText: formatNeed(evo.toHatch),
     needText: formatNeed(evo.need),
     active: egg.id === state.activeEggId,
+    onDesktop: egg.id === state.activeEggId && desktopStage(true) === 'incubating',
     stages,
   };
 }
@@ -448,11 +464,9 @@ function evolutionVm(egg) {
 function openEvolution(egg) {
   const { mask } = openSheet(evolutionHTML(evolutionVm(egg)));
   mask.querySelector('#evoActivate')?.addEventListener('click', () => {
-    setActiveEgg(state, egg.id, growthTotal());
-    state.stageMode = 'auto';
-    savePet(state);
+    if (egg.id !== state.activeEggId && !setActiveEgg(state, egg.id, growthTotal())) return;
     document.querySelectorAll('.sheet-mask').forEach((m) => m.remove()); // 关掉详情+孵化器
-    render();
+    showIncubating();
   });
 }
 
@@ -481,7 +495,8 @@ function openCollection() {
 }
 
 function openAchievements() {
-  openSheet(achievementsHTML(deriveVm()));
+  const { mask } = openSheet(achievementsHTML(deriveVm()));
+  mask.querySelector('.sheet').classList.add('achievement-sheet');
 }
 
 // 拖东西喂它：选中网页上的文字拖到桌宠身上，或者拖个文本文件进来。
@@ -533,31 +548,38 @@ globalThis.tokenSprite?.onFed?.(showFed);
 
 // 拖拽（按住蛋/宠物拖窗口，轻点=互动）
 let drag = null;
-document.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  if (e.target.closest('button, input, .sheet-mask, .evolve-mask')) return;
+document.addEventListener('pointerdown', (e) => {
+  if (drag || e.button !== 0 || !e.isPrimary) return;
+  if (e.target.closest('button, input, #tkBadge, .sheet-mask, .evolve-mask')) return;
   if (!e.target.closest('.petstage, .dragbar, .peek')) return;
-  drag = { mx: e.screenX, my: e.screenY, wx: 0, wy: 0, ready: false, moved: false };
-  if (globalThis.tokenSprite?.getWindowPos) {
-    globalThis.tokenSprite.getWindowPos().then(([x, y]) => { if (drag) { drag.wx = x; drag.wy = y; drag.ready = true; } });
-  }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  document.documentElement.setPointerCapture(e.pointerId);
+  globalThis.tokenSprite?.windowDrag?.('start', { x: e.clientX, y: e.clientY });
 });
-document.addEventListener('mousemove', (e) => {
-  if (!drag) return;
-  const dx = e.screenX - drag.mx, dy = e.screenY - drag.my;
-  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
-  if (drag.moved && drag.ready && globalThis.tokenSprite?.setWindowPos) globalThis.tokenSprite.setWindowPos(drag.wx + dx, drag.wy + dy);
+document.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  if (globalThis.tokenSprite?.windowDrag) globalThis.tokenSprite.windowDrag('move');
+  else if (Math.max(Math.abs(e.clientX - drag.x), Math.abs(e.clientY - drag.y)) > 3) drag.moved = true;
 });
-document.addEventListener('mouseup', () => {
-  if (!drag) return;
-  const tap = !drag.moved; drag = null;
-  if (tap) {
+document.addEventListener('pointerup', async (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const gesture = drag;
+  drag = null;
+  const moved = globalThis.tokenSprite?.finishWindowDrag ? await globalThis.tokenSprite.finishWindowDrag() : gesture.moved;
+  if (moved === false) {
     if (collapsed) setCollapsed(false); // 收起态轻点=展开
     else interact();                    // 展开态轻点=逗它
-  } else if (collapsed) {
+  } else if (moved && collapsed) {
     globalThis.tokenSprite?.snapEdge?.(); // 拖完吸到最近的边
   }
 });
+function cancelDrag() {
+  if (!drag) return;
+  drag = null;
+  globalThis.tokenSprite?.windowDrag?.('cancel');
+}
+document.addEventListener('lostpointercapture', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
+window.addEventListener('blur', cancelDrag);
 
 render();
 sync();

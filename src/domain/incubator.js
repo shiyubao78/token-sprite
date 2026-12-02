@@ -1,7 +1,7 @@
 import { drawEgg } from './gacha.js';
 import { incubation } from './incubation.js';
 import { speciesByKey, SPECIES } from '../config/species.js';
-import { MERGE_BONUS } from '../config/rarities.js';
+import { MERGE_BONUS, RARITY } from '../config/rarities.js';
 
 // 迁移旧存档：早期版本的品种（如 nightfox/mossling）现在已不存在，遇到会回退显示成萌芽精灵，
 // 但品种键各不相同、无法合并。这里把废弃品种统一归到现有的第一个品种，让它们真正成为同一只、可合并。
@@ -30,6 +30,18 @@ function activeEgg(state) {
   return state.activeEggId ? state.eggs.find((e) => e.id === state.activeEggId) || null : null;
 }
 
+function hatchedFed(species, entry) {
+  // 旧图鉴只记录了数量，化形门槛是可以从存档确定的最低喂养量。
+  const rarity = speciesByKey(species)?.rarity;
+  return entry.fed ?? (entry.count || 0) * (RARITY[rarity]?.hatch || 0);
+}
+
+export function totalFed(state) {
+  const incubating = state.eggs.reduce((sum, egg) => sum + (egg.fed || 0), 0);
+  return Object.entries(state.collection || {}).reduce(
+    (sum, [species, entry]) => sum + hatchedFed(species, entry), incubating);
+}
+
 // 记账：把「距上次记账以来新增的 token」喂给当前放在桌面上（在养）的那一只。
 // 每只蛋各记各的 fed，切换在养对象只是换谁吃后续增量，谁的进度都不清零。
 // lastGrowth 为 null 时视为首次/迁移：初始化每只 fed，并把旧存档在孵进度换算过来，然后只记基准、不发放。
@@ -45,8 +57,8 @@ export function accrue(state, growth) {
     return;
   }
   const delta = g - state.lastGrowth;
-  state.lastGrowth = g;
   if (delta > 0) {
+    state.lastGrowth = g; // 临时读到较小用量时，不能倒退后重复发放。
     const cur = activeEgg(state);
     if (cur) cur.fed = (cur.fed || 0) + delta;
   }
@@ -124,6 +136,7 @@ export function settleHatch(state, growth) {
   const inc = incubation(egg.fed, rarity);
   if (!inc.done) return null;
   const c = state.collection[egg.species] || { count: 0, firstAt: Date.now() };
+  c.fed = hatchedFed(egg.species, c) + egg.fed;
   c.count += 1;
   state.collection[egg.species] = c;
   state.eggs = state.eggs.filter((e) => e.id !== egg.id);

@@ -13,6 +13,7 @@ import {
   Tray,
 } from 'electron';
 import { nearestEdge, dockedBounds } from './dock.js';
+import { createWindowDrag } from './window-drag.js';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -362,10 +363,22 @@ if (hasSingleInstanceLock) app.whenReady().then(() => {
     return autoLaunchEnabled();
   });
   ipcMain.handle('autolaunch:set', (_e, on) => setAutoLaunch(on));
-  ipcMain.handle('window:getPos', (e) => BrowserWindow.fromWebContents(e.sender)?.getPosition() || [0, 0]);
-  ipcMain.on('window:setPos', (e, x, y) => {
-    BrowserWindow.fromWebContents(e.sender)?.setPosition(Math.round(x), Math.round(y));
-    scheduleSaveWindowState();
+  let drag = null;
+  ipcMain.on('window:drag', (e, phase, grip) => {
+    if (e.sender !== mainWin?.webContents) return;
+    if (phase === 'start' && Number.isFinite(grip?.x) && Number.isFinite(grip?.y)) {
+      const zoom = e.sender.getZoomFactor();
+      drag = createWindowDrag(mainWin, () => screen.getCursorScreenPoint(), collapsed ? PEEK : FULL,
+        { x: grip.x * zoom, y: grip.y * zoom });
+    }
+    if (phase === 'move') drag?.move();
+    if (phase === 'cancel') drag = null;
+  });
+  ipcMain.handle('window:finishDrag', (e) => {
+    if (!drag || e.sender !== mainWin?.webContents) return null;
+    const moved = drag.finish();
+    drag = null;
+    return moved;
   });
   // 收起态拖完松手：吸到最近的那条边，并记住这一边
   ipcMain.on('window:snapEdge', (e) => {

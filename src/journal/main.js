@@ -35,6 +35,8 @@ function errMsg(reason) {
     no_prompts: L({ zh: '今天还没有和 AI 的对话记录，先去写会儿代码吧～', en: 'No AI chats yet today — go write some code first ~' }),
     no_ai: L({ zh: '没检测到 Claude Code / Codex 命令。装了其中一个才能生成。', en: 'No Claude Code / Codex command found. Install one to use this.' }),
     timeout: L({ zh: 'AI 想太久超时了，稍后再试～', en: 'The AI took too long. Try again later.' }),
+    spawn_error: L({ zh: '无法启动本机 AI。请确认终端能运行 claude 或 codex，再试一次。', en: 'Could not start the local AI. Check that claude or codex runs in a terminal, then try again.' }),
+    ai_error: L({ zh: '本机 AI 未返回小结。请在终端检查 Claude Code 或 Codex 的登录状态，并试着发送一条消息。', en: 'Your local AI returned no recap. Check your Claude Code or Codex sign-in and try a message in the terminal.' }),
   };
   return m[reason] || L({ zh: '生成失败了，稍后再试～', en: 'Something went wrong. Try again later.' });
 }
@@ -44,8 +46,11 @@ function todaySection() {
   const know = d ? asArr(d.knowledge) : [];
   let body;
   if (busy) body = `<div class="jr-loading"><b>${L({ zh: '正在生成今日摘要… 🌱', en: 'Generating today’s recap… 🌱' })}</b><div class="jr-loading-hint">${L({ zh: '小精灵在读今天的对话、交给你本机的 AI 分析，大概 20–40 秒，先别关窗～', en: 'Reading today’s chats and asking your local AI — about 20–40s, keep this window open ~' })}</div></div>`;
-  else if (know.length) body = know.map((k) => `<div class="jr-know"><b>${esc(k.term)}</b>${k.term && k.explain ? '：' : ''}${esc(k.explain)}</div>`).join('');
-  else body = `<div class="jr-muted">${genMsg ? esc(genMsg) : L({ zh: '还没生成今天的小结。', en: 'Today’s recap not generated yet.' })}</div>`;
+  else if (d) {
+    const summary = d.summary || d.text || '';
+    body = summary ? `<div class="jr-summary">${esc(summary)}</div>` : '';
+    body += know.map((k) => `<div class="jr-know"><b>${esc(k.term)}</b>${k.term && k.explain ? '：' : ''}${esc(k.explain)}</div>`).join('');
+  } else body = genMsg ? '' : `<div class="jr-muted">${L({ zh: '还没生成今天的小结。', en: 'Today’s recap not generated yet.' })}</div>`;
   const label = busy ? L({ zh: '生成中…', en: 'Generating…' }) : (d ? L({ zh: '🔄 重新生成今日', en: '🔄 Regenerate today' }) : L({ zh: '生成今日小结 🌱', en: 'Generate today 🌱' }));
   // 本机没装 Claude/Codex CLI 的人（只用网页版豆包/ChatGPT），走"借别的 AI"这条路
   const borrow = `<div class="jr-borrow">
@@ -55,6 +60,7 @@ function todaySection() {
   return `<section class="jr-block">
     <div class="jr-sec-h">💡 ${L({ zh: '今日知识点', en: 'Today’s takeaways' })}</div>
     ${body}
+    ${genMsg ? `<div class="jr-muted" role="status">${esc(genMsg)}</div>` : ''}
     <button class="jr-regen ${busy ? 'busy' : ''}" id="genBtn" ${busy ? 'disabled' : ''}>${label}</button>
     ${borrow}
   </section>`;
