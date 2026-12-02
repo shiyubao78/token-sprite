@@ -169,7 +169,7 @@ function render() {
   document.body.classList.toggle('collapsed', collapsed);
   if (collapsed) {
     app.innerHTML = peekHTML(vm);
-    // 展开交给统一的 mouseup 处理（区分轻点和拖动），这里不再单独绑 click——
+    // 展开交给统一的 pointerup 处理（区分轻点和拖动），这里不再单独绑 click——
     // 否则拖完松手也会当成点击，一拖就展开了。
     return;
   }
@@ -533,31 +533,38 @@ globalThis.tokenSprite?.onFed?.(showFed);
 
 // 拖拽（按住蛋/宠物拖窗口，轻点=互动）
 let drag = null;
-document.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  if (e.target.closest('button, input, .sheet-mask, .evolve-mask')) return;
+document.addEventListener('pointerdown', (e) => {
+  if (drag || e.button !== 0 || !e.isPrimary) return;
+  if (e.target.closest('button, input, #tkBadge, .sheet-mask, .evolve-mask')) return;
   if (!e.target.closest('.petstage, .dragbar, .peek')) return;
-  drag = { mx: e.screenX, my: e.screenY, wx: 0, wy: 0, ready: false, moved: false };
-  if (globalThis.tokenSprite?.getWindowPos) {
-    globalThis.tokenSprite.getWindowPos().then(([x, y]) => { if (drag) { drag.wx = x; drag.wy = y; drag.ready = true; } });
-  }
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  document.documentElement.setPointerCapture(e.pointerId);
+  globalThis.tokenSprite?.windowDrag?.('start');
 });
-document.addEventListener('mousemove', (e) => {
-  if (!drag) return;
-  const dx = e.screenX - drag.mx, dy = e.screenY - drag.my;
-  if (Math.abs(dx) > 3 || Math.abs(dy) > 3) drag.moved = true;
-  if (drag.moved && drag.ready && globalThis.tokenSprite?.setWindowPos) globalThis.tokenSprite.setWindowPos(drag.wx + dx, drag.wy + dy);
+document.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId) return;
+  if (globalThis.tokenSprite?.windowDrag) globalThis.tokenSprite.windowDrag('move');
+  else if (Math.max(Math.abs(e.clientX - drag.x), Math.abs(e.clientY - drag.y)) > 3) drag.moved = true;
 });
-document.addEventListener('mouseup', () => {
-  if (!drag) return;
-  const tap = !drag.moved; drag = null;
-  if (tap) {
+document.addEventListener('pointerup', async (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const gesture = drag;
+  drag = null;
+  const moved = globalThis.tokenSprite?.finishWindowDrag ? await globalThis.tokenSprite.finishWindowDrag() : gesture.moved;
+  if (moved === false) {
     if (collapsed) setCollapsed(false); // 收起态轻点=展开
     else interact();                    // 展开态轻点=逗它
-  } else if (collapsed) {
+  } else if (moved && collapsed) {
     globalThis.tokenSprite?.snapEdge?.(); // 拖完吸到最近的边
   }
 });
+function cancelDrag() {
+  if (!drag) return;
+  drag = null;
+  globalThis.tokenSprite?.windowDrag?.('cancel');
+}
+document.addEventListener('lostpointercapture', (e) => { if (drag?.id === e.pointerId) cancelDrag(); });
+window.addEventListener('blur', cancelDrag);
 
 render();
 sync();
