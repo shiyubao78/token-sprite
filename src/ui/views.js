@@ -42,7 +42,9 @@ export function mainHTML(vm) {
     info = `
       <div class="petinfo">
         <div class="chip">${esc(vm.pet.name)}</div>
-        <div class="subline">${vm.eggsCount > 0 ? L({ zh: '孵化器有蛋 · 去挑一颗养', en: 'Eggs waiting · pick one to raise' }) : L({ zh: '陪着你 · 攒券抽新蛋', en: 'Here with you · save tickets for new eggs' })}</div>
+        ${vm.hasActiveEgg
+          ? `<button class="egg-set nodrag" id="showIncubating">${L({ zh: '显示在孵宠物', en: 'Show incubating pet' })}</button>`
+          : `<div class="subline">${vm.eggsCount > 0 ? L({ zh: '孵化器有蛋 · 去挑一颗养', en: 'Eggs waiting · pick one to raise' }) : L({ zh: '陪着你 · 攒券抽新蛋', en: 'Here with you · save tickets for new eggs' })}</div>`}
       </div>`;
   }
   const badge = vm.ticketTotal > 0 ? `<span class="tk-badge" id="tkBadge">🎴 ${vm.ticketTotal}</span>` : '';
@@ -208,9 +210,9 @@ export function evolutionHTML(vm) {
     <div class="sub-h"><span class="evo-chip" style="color:${vm.color}">${esc(vm.speciesName)} · ${esc(vm.rarityName)} · ${L({ zh: `第${vm.current}/5段`, en: `Stage ${vm.current}/5` })}</span></div>
     ${rows}
     <div class="evo-total"><span>${L({ zh: `累计已喂 `, en: 'Fed ' })}<b>${vm.fedText}</b>${L({ zh: '', en: ' total' })}</span><span>${L({ zh: `距化形还差 `, en: '' })}<b>${vm.toHatchText}</b>${L({ zh: '', en: ' to awaken' })}</span></div>
-    ${vm.active
+    ${vm.onDesktop
       ? `<button class="evo-btn nodrag" disabled>${L({ zh: '在养中 🌱', en: 'Raising 🌱' })}</button>`
-      : `<button class="evo-btn nodrag" id="evoActivate">${L({ zh: '设为在养 🌱', en: 'Set active 🌱' })}</button>`}
+      : `<button class="evo-btn nodrag" id="evoActivate">${vm.active ? L({ zh: '在桌面显示', en: 'Show on desktop' }) : L({ zh: '设为在养 🌱', en: 'Set active 🌱' })}</button>`}
     <div class="source-note" style="margin-top:12px">${L({ zh: '养满一段解锁一段，进度不清零。最终「化形」保持神秘，破壳才揭晓 🎉', en: 'Fill a stage to unlock the next; progress never resets. The final Awakened form stays a mystery until it hatches 🎉' })}</div>`;
 }
 

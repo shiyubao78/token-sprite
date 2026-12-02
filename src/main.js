@@ -63,6 +63,11 @@ function setBubble(text) {
   b._t = setTimeout(() => b.classList.remove('show'), 2600);
 }
 
+function desktopStage(hasActiveEgg) {
+  return resolveStage({ stageMode: state.stageMode, hasActiveEgg,
+    collection: state.collection, activePetSpecies: state.activePetSpecies });
+}
+
 function deriveVm() {
   const growth = growthTotal();
   const idleMs = Date.now() - (usage.lastActivityAt || Date.now());
@@ -80,12 +85,7 @@ function deriveVm() {
   let mode, egg = null, pet = null;
   const activeEgg = (state.eggs || []).find((e) => e.id === state.activeEggId);
   // 显示什么由 stageMode 决定，不再被"有没有蛋在孵"一票否决
-  const stage = resolveStage({
-    stageMode: state.stageMode,
-    hasActiveEgg: !!activeEgg,
-    collection: state.collection,
-    activePetSpecies: state.activePetSpecies,
-  });
+  const stage = desktopStage(!!activeEgg);
   if (activeEgg && stage === 'incubating') {
     const sp = speciesByKey(activeEgg.species) || SPECIES[0];
     const inc = incubation(activeEgg.fed, sp.rarity);
@@ -119,7 +119,7 @@ function deriveVm() {
     petName: displayName,
     isDesktop: !!(globalThis.tokenSprite && globalThis.tokenSprite.getAutoLaunch),
     canAutoLaunch: !!(globalThis.tokenSprite && globalThis.tokenSprite.getAutoLaunch) && globalThis.tokenSprite.platform !== 'linux',
-    mode, egg, pet,
+    mode, egg, pet, hasActiveEgg: !!activeEgg,
     ticketTotal: ticketTotal(),
     tickets: state.tickets || { common: 0, rare: 0, epic: 0, legendary: 0 },
     eggs: eggsVm,
@@ -178,6 +178,13 @@ function render() {
   document.getElementById('collapseBtn')?.addEventListener('click', () => setCollapsed(true));
   document.getElementById('tkBadge')?.addEventListener('click', openGacha);
   document.getElementById('bondBadge')?.addEventListener('click', openBond);
+  document.getElementById('showIncubating')?.addEventListener('click', showIncubating);
+}
+
+function showIncubating() {
+  state.stageMode = 'auto';
+  savePet(state);
+  render();
 }
 
 function openBond() {
@@ -441,6 +448,7 @@ function evolutionVm(egg) {
     toHatchText: formatNeed(evo.toHatch),
     needText: formatNeed(evo.need),
     active: egg.id === state.activeEggId,
+    onDesktop: egg.id === state.activeEggId && desktopStage(true) === 'incubating',
     stages,
   };
 }
@@ -448,11 +456,9 @@ function evolutionVm(egg) {
 function openEvolution(egg) {
   const { mask } = openSheet(evolutionHTML(evolutionVm(egg)));
   mask.querySelector('#evoActivate')?.addEventListener('click', () => {
-    setActiveEgg(state, egg.id, growthTotal());
-    state.stageMode = 'auto';
-    savePet(state);
+    if (egg.id !== state.activeEggId && !setActiveEgg(state, egg.id, growthTotal())) return;
     document.querySelectorAll('.sheet-mask').forEach((m) => m.remove()); // 关掉详情+孵化器
-    render();
+    showIncubating();
   });
 }
 
